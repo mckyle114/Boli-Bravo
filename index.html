@@ -1004,7 +1004,7 @@ window.makeActor=function(kind,build){
 };
 })();
 </script>
-<script>// Moonlit gallop. All sound is synthesized locally.
+<script>// Original synthesized soundtrack and sound effects.
 window.sound = (() => {
   let ctx, music, fx, master, noise, next, muted=false, paused=false, step=0, duckUntil=0
   let theme=1,tick=15/134
@@ -1251,7 +1251,43 @@ const titleTune=[
     voice('sine',f*2,.23,.044)
     if(lift&&k===0)voice('sine',f/2,.96,.092,.008,f/2,.038)
   }
-  function menu(level){
+    // Taller de Boli. Same bar grid and harmony as the title, so tabs never restart a phrase.
+  function workshopBeat(t,s){
+    const i=s%16,bar=(s>>4)%16,quiet=!!(s&256)
+    const root=titleRoots[bar],bass=Math.abs(root),third=root<0?3:4
+    const tone=(type,n,d,v,delay=0,attack=.006,bend=1)=>{
+      const f=hz(n)
+      note(titleBus,t+delay,type,f*bend,d,v,f,attack)
+    }
+    // A little two-step on plucked strings, answered by soft upstrokes.
+    if(i===0||i===8){
+      const b=bass+(i===8&&bar%4!==3?7:0)
+      tone('triangle',b,.5,.32,0,.008,1.015)
+      tone('sine',b+12,.36,.16)
+      if(!quiet&&i===0)note(titleBus,t,'sine',142,.14,.14,66,.005)
+    }
+    if(i===4||i===12){
+      const upper=i===4?7:12
+      tone('triangle',bass+24+third,.3,.115,.012)
+      tone('triangle',bass+24+upper,.29,.095,.034)
+    }
+    if(i===14&&bar%4===3)tone('sine',bass+19,.39,.17)
+    // Short call and response. Reserve the ends of phrases for UI sounds.
+    if(i%2)return
+    const k=i/2,answer=bar%4===1||bar%4===3
+    if(quiet&&(answer||bar%4===2))return
+    const n=titleTune[bar][k]
+    if(!n||(answer&&k>4)||((quiet||bar%4===2)&&k%2))return
+    const p=n-(answer||quiet?12:0)
+    const len=(k===4&&answer)||k===6?.72:.46
+    tone('sine',p,len,.266,0,.015,1.003)
+    tone('triangle',p,len*.83,.095,.004,.009)
+    tone('sine',p+12,.175,.058,.002)
+  }
+
+  let inWorkshop=false
+  function menu(level,workshop=false){
+    inWorkshop=workshop
     if(!level&&menuLevel){step=0;duckUntil=0;if(ctx)next=ctx.currentTime+.075}
     if(level&&!menuLevel){titleStep=0;if(ctx)titleNext=ctx.currentTime+.035}
     menuLevel=level;mix()
@@ -1266,7 +1302,7 @@ const titleTune=[
     const t=ctx.currentTime
     if(menuLevel){
       if(titleNext<t)titleNext=t+.015
-      while(titleNext<t+.14){titleBeat(titleNext,titleStep++);titleNext+=titleTick}
+      while(titleNext<t+.14){(inWorkshop?workshopBeat:titleBeat)(titleNext,titleStep++);titleNext+=titleTick}
       return
     }
     if(paused)return
@@ -1279,7 +1315,7 @@ const titleTune=[
   function mix(){
     if(!ctx)return
     const t=ctx.currentTime
-    master.gain.setTargetAtTime(muted?0:.77,t,.014)
+    master.gain.setTargetAtTime(muted||document.hidden?0:.77,t,.014)
     music.gain.setTargetAtTime(paused||menuLevel||document.hidden?0:.43,t,.03)
     titleBus.gain.setTargetAtTime(document.hidden?0:menuLevel,t,menuLevel?.13:.051)
   }
@@ -1310,13 +1346,13 @@ const titleTune=[
     schedule()
   }
   // Use the audio clock so simultaneous game events share a single cue.
-  const cooldown={legendary:1.25,spawn:.32,hit:.06,windup:.14,swing:.075,cast:.32,swipe:.11,
+  const cooldown={legendary:1.25,spawn:.32,hit:.06,windup:.14,swing:.075,cast:.32,discharge:.28,swipe:.11,
     readyjab:.15,readydive:.15,readysweep:.15,readyslam:.15,lock:.115,jab:.1,dive:.1,sweep:.1,
     wing:.11,slam:.14,bolt:.09,halo:.16,mark:.21,blast:.18,phase:.55,parry:.18,block:.15,riposte:.14}
   const last=Object.create(null)
   function play(name,distance=0){
     if(!ctx||muted)return
-    const t=ctx.currentTime, det=.94+Math.random()*.12
+    const t=ctx.currentTime, det=name.startsWith('ui')?1:.94+Math.random()*.12
     if(name==='loot'&&t-last.legendary<1.25)return
     const group=name.startsWith('ready')?'windup':['wing','jab','dive','sweep'].includes(name)?'swipe':name
     if(cooldown[name]){
@@ -1427,6 +1463,42 @@ const titleTune=[
       case 'spawn':
         sound('sine',110,.39,.24,440)
         sound('triangle',640,.18,.12,360,.08);break
+            // Short notes from the D major title motif. The quiet woody attack is
+      // shared, while gems ring and notable nodes answer an octave higher.
+      case 'uiTap':case 'uiTalent':case 'uiNotable':case 'uiCommit':
+      case 'uiGem':case 'uiRemove':case 'uiPick':{
+        sound('triangle',490,.061,.088,217,0,.002)
+        sound('noise',1570,.032,.057,540,0,.003)
+        const pip=(key,at,level,len)=>{
+          const f=hz(key)
+          sound('sine',f,len,level,f,at,.005)
+          sound('sine',f*2,len*.49,level*.21,f*2,at,.003)
+        }
+        if(name==='uiTalent'||name==='uiNotable'){
+          pip(74,.006,.122,.18);pip(81,.051,.073,.19)
+          if(name==='uiNotable')pip(86,.11,.082,.32)
+        }else if(name==='uiCommit'){
+          pip(62,0,.124,.34);pip(69,.045,.105,.26)
+          pip(74,.099,.096,.32);pip(78,.15,.078,.39)
+        }else if(name==='uiRemove'){
+          pip(74,.002,.083,.09);pip(69,.039,.086,.12)
+        }else if(name==='uiGem'){
+          pip(81,.004,.098,.24);pip(86,.043,.07,.33)
+        }else if(name==='uiPick'){
+          pip(62,.002,.12,.14);pip(69,.05,.083,.19)
+        }
+        break
+      }
+
+      case 'discharge':
+        // A soft mallet strikes the blob, then a D-A ripple opens above it.
+        sound('sine',218*det,.225,.265,82,0,.007)
+        sound('triangle',335*det,.123,.092,212,.009,.006)
+        sound('sine',287,.32,.116,293.66,.032,.027)
+        sound('sine',431,.31,.079,440,.082,.034)
+        sound('sine',586,.245,.041,587.33,.139,.036)
+        break
+
       case 'cast':
         sound('noise',350,.72,.59,5800,0,.18)
         sound('sine',250,.59,.41,38,.12)
@@ -1864,7 +1936,7 @@ const titleTune=[
       heal(2);
       if(p.hp>beforeThaw)window.gemFX?.('thaw',p);
     }
-    fx('cast',p);
+    fx('cast',p,'discharge');
     for(const e of g.enemies){
       if(!allowed(e)||!e.hp||e.shield>0)continue;
       if(!mageBurstMarked){
@@ -3503,7 +3575,7 @@ frost:['Hielo','Enemigos un 41 % más lentos','#56daff'],
 chain:['Cadena','Rebota con un 80 % de daño','#ffd542'],
 fury:['Furia','Ataca un 25 % más rápido','#49e7b7']}
 let account={id:'knight',heroes:{},crowns:[]},portraits={},tab=0
-try{let v=JSON.parse(localStorage['boli_65a85fe966e5f3']);if(v&&classes[v.id]&&v.heroes)account=v}catch{}
+try{let v=JSON.parse(localStorage['boli_835fbc6626537b']);if(v&&classes[v.id]&&v.heroes)account=v}catch{}
 function heroProfile(id){
  return account.heroes[id]??={id,waves:0,unlocked:1,builds:{},maps:{},limit:0}
 }
@@ -3534,7 +3606,7 @@ const tierAt=[0,10,26]
 let tier=0
 let chapter=profile.unlocked
 function save(){
- try{localStorage.setItem('boli_65a85fe966e5f3',JSON.stringify(account));document.getElementById('saveIssue')?.remove()}
+ try{localStorage.setItem('boli_835fbc6626537b',JSON.stringify(account));document.getElementById('saveIssue')?.remove()}
  catch{
   if(document.getElementById('saveIssue'))return
   const msg=document.createElement('div');msg.id='saveIssue';msg.setAttribute('role','status')
@@ -3562,7 +3634,7 @@ function openForge(n=0){
 show('forge');tab=n;save();book.dataset.page=n;book.scrollTop=0
 let b=current(),free=points()+1-b.nodes.length
 book.innerHTML='<header><button id=backHome>‹ Inicio</button><small>'+classes[b.id][0]+' · '+profile.waves+' oleadas</small><button id=launch class=main>Jugar ▶</button></header><nav>'+['Clase','Talentos · '+free,'Gemas · '+b.gems.length+'/'+slots(),'Mundos','Equipo'+(lootCount(b)?' · '+lootCount(b):'')].map((v,i)=>'<button class="'+(i===n?'selected':'')+'">'+v+'</button>').join('')+'</nav><div id=pageBody></div>'
-if(!inCamp){
+{
  const toggle=document.createElement('button')
  toggle.id='bookMusic';toggle.onclick=toggleMusic
  backHome.after(toggle);syncMusic()
@@ -5435,7 +5507,7 @@ function trainGems(){
 </script>
 <script>let runStats={},mode='home',held={},rollTap=false,joyX=0,joyZ=0,clock=0,last=0,manual=0,correct=0,total=0,muted=false
 function clearInput(){held={};motionX=motionZ=turnRate=0;jumpTap=rollTap=false;joyX=joyZ=0}
-function show(next){dismissLegend();stopPreview();mode=next;modal.classList.remove('sunrise');forge.hidden=mode!=='forge';tools.hidden=mode==='forge';clearInput();modal.hidden=!['pause','help','end'].includes(mode);home.hidden=!['home','help','forge'].includes(mode);hud.hidden=pauseBtn.hidden=mode!=='fight';bars.hidden=hud.hidden;sound.menu(next==='home'?.38:next==='help'||(next==='forge'&&!inCamp)?.235:0);sound.pause(mode!=='fight');syncMusic()}
+function show(next){dismissLegend();stopPreview();mode=next;modal.classList.remove('sunrise');forge.hidden=mode!=='forge';tools.hidden=mode==='forge';clearInput();modal.hidden=!['pause','help','end'].includes(mode);home.hidden=!['home','help','forge'].includes(mode);hud.hidden=pauseBtn.hidden=mode!=='fight';bars.hidden=hud.hidden;sound.menu(next==='home'?.38:next==='help'?.235:next==='forge'?.30:0,next==='forge');sound.pause(mode!=='fight');syncMusic()}
 function dialog(title,body,buttons){card.classList.toggle('guideCard',mode==='help');card.scrollTop=0;card.innerHTML='<small>✦ Boli Bravo ✦</small><h2>'+title+'</h2><p>'+body+'</p>';buttons.forEach(([label,action],i)=>{let b=document.createElement('button');b.textContent=label;b.className=i?'':'main';b.onclick=action;b.style.margin='6px';card.append(b)})}
 function begin(){if(trialDue())return enterTrial('worlds');let startStage=expedition?.stage||chapter;sound.stage(startStage);sound.start();particles.forEach(o=>{if(o.m)clearMesh(o.m)});particles=[];shake=0;drawBeams(1);counted=starts[startStage-1]-1;rewards=[];let b=current();resetView();prepareRun();game.reset(combatBuild(b,runStats=combinedStats(b)),counted+1);yaw=manual=total=correct=0;show('fight');sound.play('spawn')}
 start.onclick=()=>openForge()
@@ -5519,7 +5591,7 @@ if(game.secret){trialFrame(dt);return}
 guide();credit();sound.stage(game.stage,game.wave===29);paintHazards();draw(dt,clock)
 life.style.width=100*p.hp/p.maxHp+'%';energy.style.width=p.stamina+'%';spell.style.width=game.charge*100+'%'
 wavebox.textContent=(expedition?'Atlas '+expedition.tier+' · ':cycle?'Partida +'+cycle+' · ':'')+stages[game.stage-1]+'  ·  '+(game.wave-starts[game.stage-1]+1)+' / '+routeSize(game.stage)+(!game.travel&&[14,29].includes(game.wave)?'  ·  Fase '+(game.enemies.find(a=>a.boss)?.phase||3):'')
-if(game.focus){let reach=({mage:8.3,rogue:2.14,knight:2.65}[p.role])*(p.rush>0?1.55:1)*(1+(runStats.range||0))+game.focus.radius;let far=Math.hypot(p.x-game.focus.x,p.z-game.focus.z)>reach;let hint=far&&attack&&!game.grace?'Acércate':(game.committed?'Objetivo fijo · ':'Objetivo · ')+game.focus.num;if(rune.firstChild.textContent!==hint)rune.firstChild.textContent=hint}let danger=game.hazards.some(h=>h.r>2.8);wavebox.classList.toggle('eruption',danger);if(danger)wavebox.textContent='⚠ ¡Erupción! ¡Sal del círculo!';else if(game.enemies.some(e=>e.shield>0))wavebox.textContent='Jefe protegido';if(game.state==='clear'){if(!ends.includes(game.wave)){intermission();return}if(defeatsPlaying)return;if(expedition)return atlasResult(true);inCamp=true;openForge(5);return}if(endDelay(dt))return;if(expedition&&game.state!=='fight'){document.body.classList.remove('cinema');return atlasResult(game.state==='win')}if(game.state!=='fight'){document.body.classList.remove('cinema');show('end');let best=game.score;try{best=Math.max(best,+localStorage['boli_65a85fe966e5f3_best']||0);localStorage['boli_65a85fe966e5f3_best']=best}catch{}
+if(game.focus){let reach=({mage:8.3,rogue:2.14,knight:2.65}[p.role])*(p.rush>0?1.55:1)*(1+(runStats.range||0))+game.focus.radius;let far=Math.hypot(p.x-game.focus.x,p.z-game.focus.z)>reach;let hint=far&&attack&&!game.grace?'Acércate':(game.committed?'Objetivo fijo · ':'Objetivo · ')+game.focus.num;if(rune.firstChild.textContent!==hint)rune.firstChild.textContent=hint}let danger=game.hazards.some(h=>h.r>2.8);wavebox.classList.toggle('eruption',danger);if(danger)wavebox.textContent='⚠ ¡Erupción! ¡Sal del círculo!';else if(game.enemies.some(e=>e.shield>0))wavebox.textContent='Jefe protegido';if(game.state==='clear'){if(!ends.includes(game.wave)){intermission();return}if(defeatsPlaying)return;if(expedition)return atlasResult(true);inCamp=true;openForge(5);return}if(endDelay(dt))return;if(expedition&&game.state!=='fight'){document.body.classList.remove('cinema');return atlasResult(game.state==='win')}if(game.state!=='fight'){document.body.classList.remove('cinema');show('end');let best=game.score;try{best=Math.max(best,+localStorage['boli_835fbc6626537b_best']||0);localStorage['boli_835fbc6626537b_best']=best}catch{}
 
 let won=game.state==='win'
 let endnote=won?'¡El titán ha caído! El sol vuelve a los siete mundos.<br>':lastCorrection()
@@ -5550,6 +5622,33 @@ drawChips(true);renderer.render(scene,cam)
 
 
 
+</script>
+<script>;(()=>{
+ // Listen before menu redraws detach the clicked button. Synthetic follow-up
+ // clicks (quick equip, header confirm) belong to the same user action.
+ document.addEventListener('click',e=>{
+  if(!e.isTrusted||e.button!==0)return
+  const b=e.target.closest?.('button')
+  if(!b||!b.closest('#home,#book,#card')||b.matches(':disabled,#bookMusic,#mute'))return
+  // These controls already have gear, Atlas blessing or legendary reward audio.
+  if(b.matches('#wear,[data-act="equip"],.skyPicks button,#atlas .mapcard'))return
+  if(b.matches('.node')){
+   // Run after the existing handler to distinguish preview from actual spending.
+   const canStage=b.classList.contains('open')
+   b.addEventListener('click',()=>{
+    if(!canStage||!b.classList.contains('staged'))return sound.play('uiTap')
+    sound.play(b.classList.contains('big')?'uiNotable':'uiTalent')
+   },{once:true})
+   return
+  }
+  let cue='uiTap'
+  if(b.matches('[data-op="confirm"]')||b.id==='launch'&&document.querySelector('#book [data-op="confirm"]:enabled'))cue='uiCommit'
+  else if(b.matches('.sockets button,.jewels button.chosen,[data-op="undo"],[data-op="discard"],[data-op="reset"]'))cue='uiRemove'
+  else if(b.matches('.jewels button')&&current().gems.length<slots())cue='uiGem'
+  else if(b.matches('.champ,.road button'))cue='uiPick'
+  sound.play(cue)
+ },true)
+})()
 </script>
 <script>;(()=>{
  const home=document.getElementById('home'),forge=document.getElementById('forge'),modal=document.getElementById('modal')
